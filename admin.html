@@ -527,7 +527,7 @@ const SUPABASE_KEY = "sb_publishable_PBgviD8pnp4JQgwUSM8aKg_ZSD3R7yU";
     $("dropCard").innerHTML = '<h2>Menu</h2><form data-form="drop"><div class="edit">' +
       field("Name", "name", d.name) + field("Pickup", "pickup", d.pickup) +
       field("Order deadline", "order_deadline", d.order_deadline, "text", "full") + '</div>' +
-      check("Active menu (customers order from this one; only one can be active)", "taking_orders", d.taking_orders) +
+      check("Active (customers can order from this menu; several can be active at once)", "taking_orders", d.taking_orders) +
       '<div class="row" style="margin-top:12px"><button class="btn small">Save menu details</button></div></form>';
     const [items, slots] = await Promise.all([
       run(sb.from("menu_items").select("*").eq("menu_id", id).order("sort").order("name")),
@@ -548,9 +548,8 @@ const SUPABASE_KEY = "sb_publishable_PBgviD8pnp4JQgwUSM8aKg_ZSD3R7yU";
     e.preventDefault();
     const f = e.target, drop = $("menuDropPick").value;
     if(f.dataset.form === "drop"){
-      const v = form(f), other = drops.find(x => x.taking_orders && x.id !== drop), me = drops.find(x => x.id === drop);
-      if(v.taking_orders && !me.taking_orders && other && !confirm("Make " + (v.name || me.name) + " the active menu? " + other.name + " will stop taking orders.")) return;
-      await run(sb.from("menus").update(v).eq("id", drop), v.taking_orders && !me.taking_orders ? (v.name || me.name) + " is now the active menu" : "Menu saved");
+      const v = form(f), me = drops.find(x => x.id === drop);
+      await run(sb.from("menus").update(v).eq("id", drop), v.taking_orders && !me.taking_orders ? (v.name || me.name) + " is now open for orders" : "Menu saved");
       await loadDrops(); loadMenu();
     }
   });

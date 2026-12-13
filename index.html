@@ -207,6 +207,11 @@ h1{margin:0;font-size:clamp(26px,5vw,34px);font-weight:800;letter-spacing:-.02em
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(168px,1fr));gap:56px 14px;margin-top:64px}
 .grid.lead{margin-top:22px}
 .grid.flat{margin-top:18px;gap:12px}
+/* Several open menus: one section each */
+.menu-sec + .menu-sec{margin-top:44px;padding-top:26px;border-top:2px dashed var(--line)}
+.menu-sec h2{font-family:"Fraunces",Georgia,serif;font-size:24px;font-weight:800;letter-spacing:-.01em;line-height:1.15;margin:0}
+.menu-sec .info{margin-top:6px}
+.grp{font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);margin:0 0 2px}
 .card.nopic{padding-top:18px;min-height:0}
 .card.feature.nopic{padding:20px}
 .card .emo{display:inline-block;margin-right:6px;font-size:1.05em;line-height:1;vertical-align:-1px}
@@ -438,7 +443,7 @@ label.f:first-child{margin-top:0}
     <nav class="drops" id="dropTabs" hidden></nav>
     <div class="info" id="dropInfo"></div>
     <p class="closed" id="closedNote" hidden>This menu isn’t taking orders right now. Check back soon.</p>
-    <div class="grid" id="menu"></div>
+    <div id="menu"></div>
   </div>
   </div>
 </div>
@@ -504,7 +509,7 @@ const SUPABASE_KEY = "sb_publishable_PBgviD8pnp4JQgwUSM8aKg_ZSD3R7yU";
   const cached = DEMO ? null : readCache();
   /* First-time visitors see the open shop right away; it switches to sold out only if the shop is closed */
   let shopOpen = cached ? cached.shopOpen !== false : true;
-  const form = {name:"", phone:"", email:"", slot:"", pay:"zelle"};
+  const form = {name:"", phone:"", email:"", slots:{}, pay:"zelle"};
   const $ = id => document.getElementById(id);
   const money = n => "$" + Number(n).toFixed(n % 1 ? 2 : 0);
   const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -541,9 +546,16 @@ const SUPABASE_KEY = "sb_publishable_PBgviD8pnp4JQgwUSM8aKg_ZSD3R7yU";
       '<path d="M16 80 Q80 102 144 80" fill="none" stroke="var(--solid)" stroke-width="10" stroke-linecap="round"/>' +
       '<path d="M20 80 Q80 100 140 80" fill="none" stroke="var(--bg-hi)" stroke-opacity=".35" stroke-width="1.5"/></svg></div>';
   }
-  const cartIds = () => { const d = drop(active); return Object.keys(cart).filter(k => cart[k] > 0 && item(d,k)); };
-  const cartTotal = () => { const d = drop(active); return cartIds().reduce((s,k) => s + item(d,k).price * cart[k], 0); };
-  const cartCount = () => cartIds().reduce((s,k) => s + cart[k], 0);
+  /* Every open menu that has something on it is shown, each in its own section */
+  const openMenus = () => data ? data.drops.filter(d => d.open && d.items.length) : [];
+  /* Cart keys are "menuId|itemId", so an item ID used on two menus never mixes */
+  const keyOf = (d, i) => d.id + "|" + i.id;
+  const fromKey = k => { const at = k.indexOf("|"), d = data && data.drops.find(x => x.id === k.slice(0, at)); return d ? {d, i: item(d, k.slice(at + 1))} : {}; };
+  const cartLines = () => Object.keys(cart).filter(k => cart[k] > 0).map(k => Object.assign({k, qty: cart[k]}, fromKey(k))).filter(l => l.i && l.d.open);
+  const cartMenus = () => { const ls = cartLines(); return openMenus().filter(d => ls.some(l => l.d === d)); };
+  const cartTotal = () => cartLines().reduce((s,l) => s + l.i.price * l.qty, 0);
+  const cartCount = () => cartLines().reduce((s,l) => s + l.qty, 0);
+  const payName = p => p === "venmo" ? "Venmo" : p === "cash" ? "Cash" : "Zelle";
 
   async function load(keep){
     if(!data && cached) useData(cached, keep);
@@ -567,69 +579,68 @@ const SUPABASE_KEY = "sb_publishable_PBgviD8pnp4JQgwUSM8aKg_ZSD3R7yU";
     if(!shopOpen){ active = null; cart = {}; renderBar(); if(location.hash === "#menu") location.hash = "about"; return; }
     $("bakeryName").setAttribute("aria-label", "About " + data.bakery);
     document.title = data.bakery;
-    /* One menu at a time: show the first drop that's taking orders */
-    const openDrop = data.drops.find(x => x.open);
-    if(!openDrop || (keep && active && openDrop.id !== active)) cart = {};
-    active = openDrop ? openDrop.id : null;
-    const d = active ? drop(active) : null;
-    if(d) for(const k in cart){ const it = item(d,k); if(!it) delete cart[k]; else if(cart[k] > it.qty) cart[k] = it.qty; }
-    if(!d){ $("status").textContent = "No menu is open right now. Check back soon!"; $("status").hidden = false; $("shop").hidden = true; $("bar").hidden = true; return; }
+    const menus = openMenus();
+    active = menus.length ? menus[0].id : null;
+    for(const k in cart){ const l = fromKey(k); if(!l.i || !l.d.open) delete cart[k]; else if(cart[k] > l.i.qty) cart[k] = l.i.qty; }
+    if(!menus.length){ $("status").textContent = "No menu is open right now. Check back soon!"; $("status").hidden = false; $("shop").hidden = true; $("bar").hidden = true; return; }
     $("status").hidden = true; $("shop").hidden = false;
     checkPhotos();
     render();
   }
 
 
-  function render(){ renderTabs(); renderMenu(); renderBar(); if(isOpen() && mode === "cart") renderSheet(); }
+  function render(){ renderMenu(); renderBar(); if(isOpen() && mode === "cart") renderSheet(); }
 
-  function renderTabs(){ /* one menu at a time, so no drop tabs */ }
 
   function control(i, d){
-    const n = cart[i.id] || 0, canAdd = d.open && n < i.qty;
-    if(!n) return '<button class="add" data-inc="' + esc(i.id) + '" aria-label="Add ' + esc(i.name) + '"' + (canAdd ? "" : " disabled") + '>+</button>';
-    return '<span class="stepper"><button data-dec="' + esc(i.id) + '" aria-label="Remove one ' + esc(i.name) + '">−</button><span aria-live="polite">' + n + '</span><button data-inc="' + esc(i.id) + '" aria-label="Add one ' + esc(i.name) + '"' + (canAdd ? "" : " disabled") + '>+</button></span>';
+    const key = keyOf(d, i), n = cart[key] || 0, canAdd = d.open && n < i.qty;
+    if(!n) return '<button class="add" data-inc="' + esc(key) + '" aria-label="Add ' + esc(i.name) + '"' + (canAdd ? "" : " disabled") + '>+</button>';
+    return '<span class="stepper"><button data-dec="' + esc(key) + '" aria-label="Remove one ' + esc(i.name) + '">−</button><span aria-live="polite">' + n + '</span><button data-inc="' + esc(key) + '" aria-label="Add one ' + esc(i.name) + '"' + (canAdd ? "" : " disabled") + '>+</button></span>';
   }
 
+  function itemCard(i, d){
+    const out = i.qty <= 0 || !d.open, photo = !!photoOK[i.id];
+    const tag = i.qty <= 0 ? '<span class="tag">Sold out</span>' : i.qty <= 3 ? '<span class="tag">Only ' + i.qty + ' left</span>' : "";
+    return '<article class="card' + (out ? " out" : "") + (photo ? "" : " nopic") + '">' +
+      (photo ? '<div class="pic" aria-hidden="true">' + art(i) + '</div>' : "") +
+      '<h3>' + esc(i.name) + '</h3><p class="desc">' + esc(i.desc) + '</p>' + tag +
+      '<div class="foot"><span class="price">' + money(i.price) + '</span>' + control(i, d) + '</div></article>';
+  }
+  const menuInfo = d => (d.pickup ? '<span><b>' + esc(d.pickup) + '</b></span>' : "") + (d.closes ? '<span>' + esc(d.closes) + '</span>' : "");
+
   function renderMenu(){
-    const d = drop(active);
-    $("menuTitle").textContent = d.name || "This week’s menu";
-    $("dropInfo").innerHTML = '<span><b>' + esc(d.pickup) + '</b></span>' + (d.open ? '<span>' + esc(d.closes) + '</span>' : "");
-    $("closedNote").hidden = d.open;
-    if(!d.items.length){ $("menu").innerHTML = '<p class="status" style="grid-column:1/-1">This menu is coming soon.</p>'; return; }
-    const featIdx = d.items.findIndex(i => i.qty > 0);
-    const anyPhoto = d.items.some(i => photoOK[i.id]);
-    $("menu").classList.remove("lead");
-    $("menu").classList.toggle("flat", !anyPhoto);
-    $("menu").innerHTML = d.items.map((i, idx) => {
-      const out = i.qty <= 0 || !d.open, feat = false; /* no separate special card: every item is listed the same */
-      const photo = !!photoOK[i.id];
-      const tag = i.qty <= 0 ? '<span class="tag">Sold out</span>' : i.qty <= 3 ? '<span class="tag">Only ' + i.qty + ' left</span>' : "";
-      return '<article class="card' + (out ? " out" : "") + (feat ? " feature" : "") + (photo ? "" : " nopic") + '">' +
-        (photo ? '<div class="pic" aria-hidden="true">' + art(i) + '</div>' : "") +
-        (feat ? '<p class="feature-label">This week\'s special</p>' : "") +
-        '<h3>' + esc(i.name) + '</h3><p class="desc">' + esc(i.desc) + '</p>' + tag +
-        '<div class="foot"><span class="price">' + money(i.price) + '</span>' + control(i, d) + '</div></article>';
+    const menus = openMenus(), many = menus.length > 1;
+    if(!menus.length) return;
+    $("menuTitle").textContent = many ? "Our menus" : (menus[0].name || "This week’s menu");
+    $("dropInfo").hidden = many; $("closedNote").hidden = true;
+    if(!many) $("dropInfo").innerHTML = menuInfo(menus[0]);
+    $("menu").innerHTML = menus.map(d => {
+      const anyPhoto = d.items.some(i => photoOK[i.id]);
+      return '<section class="menu-sec" aria-label="' + esc(d.name) + '">' +
+        (many ? '<h2>' + esc(d.name) + '</h2><div class="info">' + menuInfo(d) + '</div>' : "") +
+        '<div class="grid' + (anyPhoto ? "" : " flat") + '">' + d.items.map(i => itemCard(i, d)).join("") + '</div></section>';
     }).join("");
   }
 
   function renderBar(){
-    if(!active){ $("bar").hidden = true; $("fabCount").hidden = true; return; }
+    if(!openMenus().length){ $("bar").hidden = true; $("fabCount").hidden = true; return; }
     const n = cartCount();
     const wasHidden = $("bar").hidden;
     $("bar").hidden = n === 0 || isOpen() || !$("welcome").hidden;
     if(wasHidden && !$("bar").hidden) replay($("bar"), "enter-anim");
     $("barCount").textContent = n + (n === 1 ? " item" : " items");
-    $("barDrop").textContent = drop(active).name;
+    const ms = cartMenus();
+    $("barDrop").textContent = ms.length > 1 ? ms.length + " menus" : (ms[0] || openMenus()[0]).name;
     $("barTotal").textContent = money(cartTotal());
     $("fabCount").hidden = n === 0;
     $("fabCount").textContent = n;
   }
 
-  function step(id, delta){
-    const d = drop(active), i = item(d, id); if(!i) return;
-    const n = (cart[id] || 0) + delta;
+  function step(key, delta){
+    const {d, i} = fromKey(key); if(!i) return;
+    const n = (cart[key] || 0) + delta;
     if(delta > 0 && (!d.open || n > i.qty)) return;
-    cart[id] = Math.max(0, n);
+    cart[key] = Math.max(0, n);
     orderId = null;
     render();
     if(delta > 0 && !isOpen()) notifyAdd(i);
@@ -652,7 +663,7 @@ const SUPABASE_KEY = "sb_publishable_PBgviD8pnp4JQgwUSM8aKg_ZSD3R7yU";
   const isOpen = () => $("sheet").classList.contains("on");
   let lastFocus = null;
   function openSheet(){
-    if(!active) return;
+    if(!openMenus().length) return;
     mode = "cart"; renderSheet();
     lastFocus = document.activeElement;
     $("sheet").classList.add("on"); $("scrim").classList.add("on"); $("sheet").setAttribute("aria-hidden","false");
@@ -665,21 +676,25 @@ const SUPABASE_KEY = "sb_publishable_PBgviD8pnp4JQgwUSM8aKg_ZSD3R7yU";
   }
 
   function renderSheet(){
-    const d = drop(active), ids = cartIds();
+    const lines = cartLines(), menus = cartMenus(), many = menus.length > 1;
     $("sheetTitle").textContent = "Your order";
-    if(!ids.length){
-      $("sheetBody").innerHTML = '<div class="panel"><p style="margin:0;font-weight:600">Your order is empty.</p><p class="hint">Tap + on anything from ' + esc(d.name) + ' to add it.</p></div><button class="cta" data-close>Browse the menu</button>';
+    if(!lines.length){
+      $("sheetBody").innerHTML = '<div class="panel"><p style="margin:0;font-weight:600">Your order is empty.</p><p class="hint">Tap + on anything on the menu to add it.</p></div><button class="cta" data-close>Browse the menu</button>';
       return;
     }
-    const slots = d.slots.map(s => '<option value="' + esc(s.id) + '"' + (s.left <= 0 ? " disabled" : "") + (form.slot === s.id ? " selected" : "") + '>' + esc(s.label) + (s.left <= 0 ? " (full)" : "") + '</option>').join("");
+    /* One pickup time per menu: each menu has its own pickup days */
+    const slotPick = d => '<label class="f" for="slot-' + esc(d.id) + '">' + (many ? "Pickup time for " + esc(d.name) : "Pickup time") + '</label>' +
+      '<select class="in" id="slot-' + esc(d.id) + '" data-slot-for="' + esc(d.id) + '"><option value="">Choose a time</option>' +
+      d.slots.map(s => '<option value="' + esc(s.id) + '"' + (s.left <= 0 ? " disabled" : "") + (form.slots[d.id] === s.id ? " selected" : "") + '>' + esc(s.label) + (s.left <= 0 ? " (full)" : "") + '</option>').join("") + '</select>';
     $("sheetBody").innerHTML =
-      '<div class="panel">' + ids.map(k => { const i = item(d,k); return '<div class="line">' + (photoOK[i.id] ? '<span class="em" aria-hidden="true">' + art(i) + '</span>' : '') + '<span class="nm">' + esc(i.name) + '<small>' + money(i.price) + ' each</small></span>' + control(i, d) + '</div>'; }).join("") + '</div>' +
+      menus.map(d => '<div class="panel">' + (many ? '<p class="grp">' + esc(d.name) + '</p>' : "") +
+        lines.filter(l => l.d === d).map(l => '<div class="line">' + (photoOK[l.i.id] ? '<span class="em" aria-hidden="true">' + art(l.i) + '</span>' : '') + '<span class="nm">' + esc(l.i.name) + '<small>' + money(l.i.price) + ' each</small></span>' + control(l.i, d) + '</div>').join("") +
+        slotPick(d) + '</div>').join("") +
       '<div class="total"><span>Total</span><span>' + money(cartTotal()) + '</span></div>' +
       '<div class="panel">' +
         '<label class="f" for="fName">Name</label><input class="in" id="fName" autocomplete="name" maxlength="60" value="' + esc(form.name) + '">' +
         '<label class="f" for="fPhone">Phone</label><input class="in" id="fPhone" type="tel" autocomplete="tel" maxlength="30" placeholder="In case Kat needs to reach you" value="' + esc(form.phone) + '">' +
         '<label class="f" for="fEmail">Email</label><input class="in" id="fEmail" type="email" autocomplete="email" inputmode="email" maxlength="100" placeholder="For your order confirmation" value="' + esc(form.email) + '">' +
-        '<label class="f" for="fSlot">Pickup time</label><select class="in" id="fSlot"><option value="">Choose a time</option>' + slots + '</select>' +
       '</div>' +
       '<div class="panel"><div class="f" style="font-weight:700;font-size:13px;margin-bottom:8px">Pay with</div><div class="pays">' +
         '<label class="pay"><input type="radio" name="pay" value="zelle"' + (form.pay === "zelle" ? " checked" : "") + '>Zelle</label>' +
@@ -687,43 +702,55 @@ const SUPABASE_KEY = "sb_publishable_PBgviD8pnp4JQgwUSM8aKg_ZSD3R7yU";
         (data.acceptCash !== false ? '<label class="pay"><input type="radio" name="pay" value="cash"' + (form.pay === "cash" ? " checked" : "") + '>Cash</label>' : "") +
       '</div><p class="hint">You\'ll see how to pay after you place your order.</p></div>' +
       '<p class="err" id="err" role="alert" hidden></p>' +
-      '<button class="cta" id="place">Place order</button>';
+      '<button class="cta" id="place">' + (many ? "Place " + menus.length + " orders" : "Place order") + '</button>';
   }
 
   function showError(msg){ const e = $("err"); if(e){ e.textContent = msg; e.hidden = false; } }
 
+  /* Keep what the customer typed when the sheet redraws */
+  function readForm(){
+    const n = $("fName"); if(!n) return;
+    form.name = n.value.trim(); form.phone = $("fPhone").value.trim(); form.email = $("fEmail").value.trim();
+    document.querySelectorAll("[data-slot-for]").forEach(s => { form.slots[s.dataset.slotFor] = s.value; });
+    const p = document.querySelector('input[name="pay"]:checked'); if(p) form.pay = p.value;
+  }
+
   async function place(){
-    const d = drop(active);
-    form.name = $("fName").value.trim(); form.phone = $("fPhone").value.trim(); form.email = $("fEmail").value.trim(); form.slot = $("fSlot").value;
-    const p = document.querySelector('input[name="pay"]:checked'); form.pay = p ? p.value : "zelle";
-    const miss = [];
-    if(!form.name) miss.push("your name"); if(!form.phone) miss.push("a phone number"); if(!form.email) miss.push("an email"); if(!form.slot) miss.push("a pickup time");
+    readForm();
+    const menus = cartMenus(), many = menus.length > 1, miss = [];
+    if(!form.name) miss.push("your name"); if(!form.phone) miss.push("a phone number"); if(!form.email) miss.push("an email");
+    const noSlot = menus.filter(d => !form.slots[d.id]);
+    if(noSlot.length) miss.push(many ? "a pickup time for " + noSlot.map(d => d.name).join(" and ") : "a pickup time");
     if(miss.length) return showError("Add " + miss.join(", ").replace(/, ([^,]*)$/, " and $1") + " to place your order.");
     if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email)) return showError("Check your email address.");
-    const btn = $("place"); btn.disabled = true; btn.textContent = "Placing order…";
+    const btn = $("place"), label = btn.textContent; btn.disabled = true; btn.textContent = "Placing order…";
     try{
       let j;
       if(DEMO){
-        const lines = cartIds().map(k => ({name:item(d,k).name, qty:cart[k], price:item(d,k).price}));
-        cartIds().forEach(k => item(d,k).qty -= cart[k]);
-        const s = d.slots.find(x => x.id === form.slot); s.left--;
-        j = {ok:true, num: demoNum++, total: cartTotal(), drop: d.name, pickup: s.label, pay: form.pay === "venmo" ? "Venmo" : form.pay === "cash" ? "Cash" : "Zelle", lines};
+        const orders = menus.map(d => {
+          const ls = cartLines().filter(l => l.d === d), s = d.slots.find(x => x.id === form.slots[d.id]);
+          const o = {ok:true, num: demoNum++, drop: d.name, pickup: s.label, pay: payName(form.pay), total: ls.reduce((t,l) => t + l.i.price * l.qty, 0), lines: ls.map(l => ({name: l.i.name, qty: l.qty, price: l.i.price}))};
+          ls.forEach(l => l.i.qty -= l.qty); s.left--;
+          return o;
+        });
+        j = {ok:true, orders, total: orders.reduce((t,o) => t + o.total, 0)};
       } else {
-        /* The database saves orders one at a time; a dropped connection is retried with the same orderId, so it's never saved twice */
+        /* One checkout, one order per menu, all-or-nothing. A dropped connection is retried with the same orderId, so nothing is saved twice */
         if(!orderId) orderId = newOrderId();
-        const p = {orderId, drop: active, items: cart, name: form.name, phone: form.phone, email: form.email, slot: form.slot, pay: form.pay};
+        const p = {orderId, name: form.name, phone: form.phone, email: form.email, pay: form.pay,
+          groups: menus.map(d => ({drop: d.id, slot: form.slots[d.id], items: Object.fromEntries(cartLines().filter(l => l.d === d).map(l => [l.i.id, l.qty]))}))};
         for(let attempt = 0; ; attempt++){
-          try{ j = await rpc("place_order", {p}); break; }
+          try{ j = await rpc("place_orders", {p}); break; }
           catch(e){ if(attempt >= 2) throw e; await new Promise(res => setTimeout(res, 1500 + attempt * 1500)); }
         }
       }
       if(!j.ok){ showError(j.error || "Your order didn't go through. Try again."); if(j.refresh){ await load(true); renderSheet(); showError(j.error); } return; }
-      cart = {}; form.slot = ""; orderId = null;
+      cart = {}; form.slots = {}; orderId = null;
       showDone(j);
     }catch(e){
       showError("Your order didn't go through. Check your connection and try again.");
     }finally{
-      const b = $("place"); if(b){ b.disabled = false; b.textContent = "Place order"; }
+      const b = $("place"); if(b){ b.disabled = false; b.textContent = label; }
     }
   }
 
@@ -744,34 +771,32 @@ const SUPABASE_KEY = "sb_publishable_PBgviD8pnp4JQgwUSM8aKg_ZSD3R7yU";
       '</div></div>';
   }
 
-  function showDone(o){
+  function showDone(j){
     mode = "done";
-    const memo = data.bakery + " #" + o.num;
+    const orders = j.orders, many = orders.length > 1, total = j.total, way = orders[0].pay;
+    const nums = orders.map(o => "#" + o.num).join(" + "), memo = data.bakery + " " + nums;
     let pay;
-    if(o.pay === "Cash"){
-      pay = '<div class="panel payinfo"><b>Pay ' + money(o.total) + ' in cash at pickup</b><br>Bring cash when you pick up your order. Your order number is #' + o.num + '.</div>';
-    } else if(o.pay === "Venmo"){
-      const link = "https://venmo.com/" + encodeURIComponent(data.venmo) + "?txn=pay&amount=" + Number(o.total).toFixed(2) + "&note=" + encodeURIComponent(memo);
-      pay = '<div class="panel payinfo"><b>Send ' + money(o.total) + ' on Venmo</b><br>To @' + esc(data.venmo) + '. Put #' + o.num + ' in the note.<a class="cta" href="' + link + '" target="_blank" rel="noopener">Open Venmo</a></div>';
+    if(way === "Cash"){
+      pay = '<div class="panel payinfo"><b>Pay in cash at pickup</b><br>' + (many
+        ? 'Bring cash for each pickup: ' + orders.map(o => '#' + o.num + ' ' + money(o.total)).join(", ") + '.'
+        : 'Bring ' + money(total) + ' when you pick up your order. Your order number is #' + orders[0].num + '.') + '</div>';
+    } else if(way === "Venmo"){
+      const link = "https://venmo.com/" + encodeURIComponent(data.venmo) + "?txn=pay&amount=" + Number(total).toFixed(2) + "&note=" + encodeURIComponent(memo);
+      pay = '<div class="panel payinfo"><b>Send ' + money(total) + ' on Venmo</b><br>To @' + esc(data.venmo) + '. Put ' + nums + ' in the note.<a class="cta" href="' + link + '" target="_blank" rel="noopener">Open Venmo</a></div>';
     } else {
-      pay = '<div class="panel payinfo"><b>Send ' + money(o.total) + ' by Zelle</b><br>To ' + esc(data.zelle) + (data.zelleName ? " (" + esc(data.zelleName) + ")" : "") + '. Put #' + o.num + ' in the memo.</div>';
+      pay = '<div class="panel payinfo"><b>Send ' + money(total) + ' by Zelle</b><br>To ' + esc(data.zelle) + (data.zelleName ? " (" + esc(data.zelleName) + ")" : "") + '. Put ' + nums + ' in the memo.</div>';
     }
     $("sheetTitle").textContent = "You're in!";
     $("sheet").scrollTop = 0;
     $("sheetBody").innerHTML =
       basket("play", "done-basket") +
-      receipt(o) + pay +
-      '<p class="hint" style="margin:0 2px 4px">' + (o.pay === "Cash" ? "Your order is reserved. Pay when you pick it up." : "Your order is confirmed once payment is received.") + ' Screenshot this receipt for your records.</p>' +
+      orders.map(receipt).join("") + pay +
+      '<p class="hint" style="margin:0 2px 4px">' + (way === "Cash" ? (many ? "Your orders are reserved." : "Your order is reserved.") + " Pay when you pick up." : (many ? "Your orders are confirmed" : "Your order is confirmed") + " once payment is received.") + ' Screenshot this for your records.</p>' +
       '<button class="cta ghost" data-close>Back to the menu</button>';
-    renderMenu(); renderBar(); renderTabs();
+    renderMenu(); renderBar();
   }
 
   /* ---------- Events ---------- */
-  $("dropTabs").addEventListener("click", e => {
-    const b = e.target.closest("[data-drop]"); if(!b || b.dataset.drop === active) return;
-    if(cartCount() && !confirm("Switching menus clears your current order. Continue?")) return;
-    active = b.dataset.drop; cart = {}; form.slot = ""; render();
-  });
   function stepClick(e){
     const inc = e.target.closest("[data-inc]"), dec = e.target.closest("[data-dec]");
     if(inc) step(inc.dataset.inc, 1); else if(dec) step(dec.dataset.dec, -1);
@@ -781,7 +806,7 @@ const SUPABASE_KEY = "sb_publishable_PBgviD8pnp4JQgwUSM8aKg_ZSD3R7yU";
     if(e.target.closest("[data-close]")) return closeSheet();
     if(e.target.id === "place") return place();
     if(e.target.closest("[data-inc],[data-dec]")){
-      const n = $("fName"); if(n){ form.name = n.value; form.phone = $("fPhone").value; form.email = $("fEmail").value; form.slot = $("fSlot").value; const p = document.querySelector('input[name="pay"]:checked'); if(p) form.pay = p.value; }
+      readForm();
       stepClick(e);
     }
   });
