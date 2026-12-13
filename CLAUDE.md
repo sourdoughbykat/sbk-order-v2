@@ -16,14 +16,14 @@ A live, small-bakery ordering site. Customers pre-order from seasonal menus and 
 | Retired | Old Google Sheet "Sourdough by Kat Orders" + Apps Script (`apps-script/`). Shop open = FALSE. Don't use. |
 
 ## Files
-- `index.html`: customer page (one file). It calls RPCs `get_menu`, `place_order`, `join_waitlist` with the publishable key (public by design).
-- `admin.html`: kitchen page. Signs in with email + passcode (Supabase password auth; the email is remembered on the device). Tabs: Orders (status buttons, Text customers, Delete with passcode), To bake, Menu & slots (one Save per section, remove pickup time, one active menu), Waitlist (text people), Shop settings (shop open, Zelle/Venmo, sign-in passcode). OPEN/CLOSED sign and View-the-shop link at the top.
-- `supabase/migrations/001…007`: full schema history. Add new ones as `008_…sql` and apply with the connector's `apply_migration`.
+- `index.html`: customer page (one file). It calls RPCs `get_menu`, `place_orders`, `join_waitlist` with the publishable key (public by design). Every open menu that has items showing gets its own section, and one cart can span menus (cart keys `menuId|itemId`). Checkout picks a pickup time per menu and calls `place_orders` (one order per menu, all-or-nothing). The loading/"You're in!" art changes by month (`SEASON`: tree in December, snowman in January, basket otherwise; preview with `?season=`).
+- `admin.html`: kitchen page. Signs in with email + passcode (Supabase password auth; the email is remembered on the device). Tabs: Orders (status buttons, Text customers, Delete with passcode), To bake, Menu & slots (one Save per section, remove pickup time, an Active switch per menu; several can be active), Waitlist (text people), Shop settings (shop open, Zelle/Venmo, sign-in passcode). OPEN/CLOSED sign and View-the-shop link at the top.
+- `supabase/migrations/001…008`: full schema history. Add new ones as `009_…sql` and apply with the connector's `apply_migration`.
 - `img/icons/*`, `site.webmanifest`, `kitchen.webmanifest`: home-screen icons. The shop is labeled "SBK", the kitchen "Kat's View".
 
 ## Database (Supabase, schema `public`)
-`settings` (one row) · `menus` (seasonal menus; only one `taking_orders`, enforced by trigger) · `menu_items` (menu_id, item_id, name, price, available, show, …) · `slots` · `orders` (order_num from `order_num_seq`, order_key for duplicate protection, email, status, restocked_at, archived_at, last_texted_at) · `order_lines` (copies item_name and price at order time) · `waitlist` · `admins` (sbkornada@gmail.com) · `kitchen_secrets` (bcrypt hash of the delete passcode) · view `to_bake`.
-- **Customers (anon)** can only call the 3 RPCs. RLS gives admins full access (orders and lines can't be deleted directly, only through `delete_order(num, passcode)`).
+`settings` (one row) · `menus` (any number can be `taking_orders` at once; Kat renames and reuses them week to week) · `menu_items` (menu_id, item_id, name, price, available, show, …) · `slots` · `orders` (order_num from `order_num_seq`, order_key for duplicate protection, email, status, restocked_at, archived_at, last_texted_at) · `order_lines` (copies item_name and price at order time) · `waitlist` · `admins` (sbkornada@gmail.com) · `kitchen_secrets` (bcrypt hash of the delete passcode) · view `to_bake`.
+- **Customers (anon)** can only call `get_menu`, `place_orders`, `place_order` (the single-menu version, kept for old cached pages) and `join_waitlist`. RLS gives admins full access (orders and lines can't be deleted directly, only through `delete_order(num, passcode)`).
 - **Cancel** (status → Canceled) restocks once via a trigger. Deleting an active order also restocks.
 - **The customer API keeps the old JSON keys** `drops` / `drop` (the table was renamed from drops → menus). Don't rename them without updating index.html.
 
@@ -39,7 +39,7 @@ A live, small-bakery ordering site. Customers pre-order from seasonal menus and 
 5. Wait for GitHub Pages (about 1 min) and confirm with curl.
 
 ## Safety rules
-- **Live data:** test SQL inside `begin … rollback`. Don't run `tests/supabase_test.py` or the rush tests against it (they place orders). A rolled-back insert still uses up an order number. Never `setval` the sequence below a number already issued.
+- **Live data:** test SQL inside `begin … rollback`. To test inserts without using real order numbers, point `orders.order_num` at a temporary sequence inside the same transaction (DDL rolls back too). Don't run `tests/supabase_test.py` or the rush tests against it (they place orders). A rolled-back insert still uses up an order number. Never `setval` the sequence below a number already issued.
 - **Never put passcodes or secrets in the repo.** The delete passcode exists only as a hash in `kitchen_secrets`.
 - **Escape everything customers type** (`esc()`) when rendering in admin.html.
 - **Ask before** publishing outward-facing changes the user didn't request, and before deleting real data.

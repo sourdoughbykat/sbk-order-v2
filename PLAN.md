@@ -12,6 +12,11 @@ How the app is built and how to publish: see `CLAUDE.md`.
   - home-screen icons: shop "SBK", kitchen "Kat's View"
 - The rush tests on Supabase passed: 25 orders at once, no overselling, slowest wait 0.4 s.
 
+## Dec 13, 2026
+- ✅ **Several menus open at once,** shown as sections on one page, with one cart and one checkout (a pickup time per menu, one order per menu, all-or-nothing, one combined payment). Kat's View has an Active switch per menu. The one-active-menu trigger is gone (migration 008).
+- ✅ **Seasonal art:** a drawn Christmas tree in December and a snowman in January switch automatically. Preview with `?season=tree|snowman|basket`.
+- Live state at publish: the shop is CLOSED. "Christmas Menu" is active but has no items showing, so it's hidden until Kat ticks Show on menu.
+
 ## Where we left off (Nov 8, 2026)
 
 ### Next: make Kat's View "Kat-proof" (approved idea, not built yet)
