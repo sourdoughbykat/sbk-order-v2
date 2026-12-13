@@ -349,6 +349,15 @@ label.f:first-child{margin-top:0}
 @keyframes bk-drop{0%{transform:translateY(-130px) rotate(calc(var(--r) - 40deg));opacity:0}35%{opacity:1}100%{transform:translateY(0) rotate(var(--r));opacity:1}}
 @keyframes bk-loop{0%{transform:translateY(-130px) rotate(calc(var(--r) - 40deg));opacity:0}10%{opacity:1}24%,78%{transform:translateY(0) rotate(var(--r));opacity:1}92%,100%{transform:translateY(0) rotate(var(--r));opacity:0}}
 @keyframes bk-bump{0%,100%{transform:none}45%{transform:translateY(4px) scale(1.03,.96)}}
+/* Seasonal versions: ornaments land on a Christmas tree (December), a hat and scarf on a snowman (January) */
+.season-tree .item{font-size:30px}
+.season-tree .i1{left:44px;top:72px;--r:-10deg}
+.season-tree .i2{left:63px;top:-2px;--r:0deg;font-size:34px}
+.season-tree .i3{left:96px;top:96px;--r:10deg;font-size:34px}
+.season-snowman .item{font-size:32px}
+.season-snowman .i1{left:24px;top:28px;--r:-12deg;font-size:22px}
+.season-snowman .i2{left:63px;top:6px;--r:-6deg;font-size:34px}
+.season-snowman .i3{left:64px;top:66px;--r:4deg;font-size:30px}
 @media (prefers-reduced-motion:reduce){.basket-anim,.basket-anim .item{animation:none!important}.basket-anim .item{opacity:1!important}}
 .status.loading{text-align:center;padding:48px 18px 24px;color:var(--muted);font-weight:600}
 .status.loading p{margin:12px 0 0}
@@ -530,8 +539,37 @@ const SUPABASE_KEY = "sb_publishable_PBgviD8pnp4JQgwUSM8aKg_ZSD3R7yU";
     }));
   }
   const art = (i, cls) => photoOK[i.id] ? '<img src="' + esc(photoOK[i.id]) + '" alt="" class="' + (cls||"") + '">' : esc(i.art || "🍞");
+  /* The loading and "You're in!" animation changes with the season by itself:
+     a Christmas tree in December, a snowman in January, the bread basket the rest of the year.
+     To preview one, add ?season=tree, ?season=snowman or ?season=basket to the address. */
+  const SEASON = (() => {
+    const q = (location.search.match(/[?&]season=(tree|snowman|basket)/) || [])[1];
+    if(q) return q;
+    const m = new Date().getMonth();
+    return m === 11 ? "tree" : m === 0 ? "snowman" : "basket";
+  })();
+  function treeArt(kind, extra){
+    return '<div class="basket-anim season-tree ' + kind + ' ' + (extra || "") + '" aria-hidden="true">' +
+      '<svg class="bk-back" viewBox="0 0 160 150"><rect x="72" y="120" width="16" height="20" rx="3" fill="#7A4A23"/>' +
+      '<path d="M80 22 L124 72 H106 L138 116 H22 L54 72 H36 Z" fill="#2F6B45" stroke="#24543A" stroke-width="3" stroke-linejoin="round"/>' +
+      '<path d="M46 96 Q80 110 118 92 M60 64 Q80 72 100 60" fill="none" stroke="var(--gold)" stroke-width="3" stroke-linecap="round" stroke-dasharray="1 7"/></svg>' +
+      '<span class="item i1">🍪</span><span class="item i2">⭐</span><span class="item i3">🎁</span></div>';
+  }
+  function snowmanArt(kind, extra){
+    return '<div class="basket-anim season-snowman ' + kind + ' ' + (extra || "") + '" aria-hidden="true">' +
+      '<svg class="bk-back" viewBox="0 0 160 150">' +
+      '<path d="M50 100 L22 80 M110 100 L138 78" stroke="#7A4A23" stroke-width="4" stroke-linecap="round"/>' +
+      '<circle cx="80" cy="112" r="32" fill="#FFFFFF" stroke="var(--solid)" stroke-width="3"/>' +
+      '<circle cx="80" cy="62" r="22" fill="#FFFFFF" stroke="var(--solid)" stroke-width="3"/>' +
+      '<circle cx="73" cy="57" r="2.6" fill="#3A220F"/><circle cx="87" cy="57" r="2.6" fill="#3A220F"/>' +
+      '<path d="M80 63 L98 67 L80 68 Z" fill="#F08A24"/>' +
+      '<circle cx="80" cy="104" r="3" fill="#3A220F"/><circle cx="80" cy="117" r="3" fill="#3A220F"/><circle cx="80" cy="130" r="3" fill="#3A220F"/></svg>' +
+      '<span class="item i1">❄️</span><span class="item i2">🎩</span><span class="item i3">🧣</span></div>';
+  }
   let bkId = 0;
   function basket(kind, extra){
+    if(SEASON === "tree") return treeArt(kind, extra);
+    if(SEASON === "snowman") return snowmanArt(kind, extra);
     const id = "bk" + (++bkId);
     const body = "M16 80 Q80 102 144 80 L130 136 Q80 150 30 136 Z";
     let weave = "";
