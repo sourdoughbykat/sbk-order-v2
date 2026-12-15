@@ -303,6 +303,12 @@ label.f:first-child{margin-top:0}
 .pay:has(input:checked){background:var(--solid);color:var(--on-solid);border-color:var(--solid)}
 .pay:has(input:focus-visible){outline:2px solid var(--ink);outline-offset:3px}
 .hint{color:var(--muted);font-size:13px;margin:8px 0 0}
+.hold{display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--card);border-radius:16px;padding:10px 14px;margin:0 0 12px;font-size:14px;font-weight:700}
+.hold.soon{background:#F2B544;color:#3A2410}
+.hold.ended{font-weight:600}
+.hold button{border:0;background:var(--solid);color:var(--on-solid);border-radius:999px;padding:6px 12px;font-weight:800;font-size:13px}
+.bar small.bar-hold{opacity:1;margin-top:2px}
+.bar small.bar-hold.soon{color:#F2B544}
 .err{color:#C0392B;font-weight:600;font-size:14px;margin:10px 2px 0}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .err{color:#FF8A7A}}
 .cta{width:100%;border:0;border-radius:20px;background:var(--solid);color:var(--on-solid);padding:16px;font-weight:800;font-size:16px;margin-top:14px;display:flex;justify-content:center;align-items:center;gap:10px}
@@ -462,7 +468,7 @@ label.f:first-child{margin-top:0}
 <button class="bar" id="bar" hidden aria-label="Review your order and check out">
   <span class="bar-added" id="barAdded" aria-live="polite"></span>
   <span class="bar-main">
-    <span class="bar-sum"><b id="barCount">0 items</b><small><span id="barTotal">$0</span> · <span id="barDrop"></span></small></span>
+    <span class="bar-sum"><b id="barCount">0 items</b><small><span id="barTotal">$0</span> · <span id="barDrop"></span></small><small class="bar-hold" id="barHold" hidden></small></span>
     <span class="go">Checkout<span class="circ" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></span></span>
   </span>
 </button>
@@ -511,6 +517,8 @@ const SUPABASE_KEY = "sb_publishable_PBgviD8pnp4JQgwUSM8aKg_ZSD3R7yU";
   /* One ID per checkout, so a retried or double-tapped order is only saved once */
   let orderId = null;
   const newOrderId = () => (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2);
+  /* One ID per visit for this cart, so items in it can be held for a few minutes */
+  const cartId = newOrderId();
   /* Remember the last menu this phone saw, so the page appears instantly on the next visit */
   const CACHE_KEY = "sbk-menu-v1";
   function readCache(){ try{ const c = JSON.parse(localStorage.getItem(CACHE_KEY) || "null"); return c && c.ok ? c : null; }catch(e){ return null; } }
@@ -648,7 +656,7 @@ const SUPABASE_KEY = "sb_publishable_PBgviD8pnp4JQgwUSM8aKg_ZSD3R7yU";
     try{
       let j;
       if(DEMO){ j = data || JSON.parse(JSON.stringify(SAMPLE)); $("demoNote").hidden = location.hash !== "#menu"; }
-      else { j = await rpc("get_menu"); if(!j || !j.ok) throw 0; writeCache(j); }
+      else { j = await rpc("get_menu", {p_cart: cartId}); if(!j || !j.ok) throw 0; writeCache(j); }
       useData(j, keep || !!data);
     }catch(e){
       if(!data){
@@ -662,12 +670,18 @@ const SUPABASE_KEY = "sb_publishable_PBgviD8pnp4JQgwUSM8aKg_ZSD3R7yU";
     data = j;
     shopOpen = DEMO ? location.hash !== "#closed" : j.shopOpen !== false;
     applyShop();
-    if(!shopOpen){ active = null; cart = {}; renderBar(); if(location.hash === "#menu") location.hash = "about"; return; }
+    if(!shopOpen){ active = null; cart = {}; holdUntil = 0; renderBar(); if(location.hash === "#menu") location.hash = "about"; return; }
     $("bakeryName").setAttribute("aria-label", "About " + data.bakery);
     document.title = data.bakery;
     const menus = openMenus();
     active = menus.length ? menus[0].id : null;
-    for(const k in cart){ const l = fromKey(k); if(!l.i || !l.d.open) delete cart[k]; else if(cart[k] > l.i.qty) cart[k] = l.i.qty; }
+    const gone = [];
+    for(const k in cart){
+      const l = fromKey(k), had = cart[k];
+      if(!l.i || !l.d.open) delete cart[k]; else if(had > l.i.qty) cart[k] = l.i.qty;
+      if(had > 0 && (cart[k] || 0) < had && l.i) gone.push(l.i.qty > 0 ? "only " + l.i.qty + " " + l.i.name + " left" : l.i.name + " sold out");
+    }
+    if(gone.length) setTimeout(() => notice("Your cart changed: " + gone.join(", ") + "."), 0);
     if(!menus.length){ $("status").textContent = "No menu is open right now. Check back soon!"; $("status").hidden = false; $("shop").hidden = true; $("bar").hidden = true; return; }
     $("status").hidden = true; $("shop").hidden = false;
     checkPhotos();
@@ -686,7 +700,7 @@ const SUPABASE_KEY = "sb_publishable_PBgviD8pnp4JQgwUSM8aKg_ZSD3R7yU";
 
   function itemCard(i, d){
     const out = i.qty <= 0 || !d.open, photo = !!photoOK[i.id];
-    const tag = i.qty <= 0 ? '<span class="tag">Sold out</span>' : i.qty <= 3 ? '<span class="tag">Only ' + i.qty + ' left</span>' : "";
+    const tag = i.qty <= 0 ? '<span class="tag">' + (i.inCarts ? "In someone's cart" : "Sold out") + '</span>' : i.qty <= 3 ? '<span class="tag">Only ' + i.qty + ' left</span>' : "";
     return '<article class="card' + (out ? " out" : "") + (photo ? "" : " nopic") + '">' +
       (photo ? '<div class="pic" aria-hidden="true">' + art(i) + '</div>' : "") +
       '<h3>' + esc(i.name) + '</h3><p class="desc">' + esc(i.desc) + '</p>' + tag +
@@ -729,6 +743,7 @@ const SUPABASE_KEY = "sb_publishable_PBgviD8pnp4JQgwUSM8aKg_ZSD3R7yU";
     cart[key] = Math.max(0, n);
     orderId = null;
     render();
+    holdSoon();
     if(delta > 0 && !isOpen()) notifyAdd(i);
   }
 
@@ -751,6 +766,7 @@ const SUPABASE_KEY = "sb_publishable_PBgviD8pnp4JQgwUSM8aKg_ZSD3R7yU";
   function openSheet(){
     if(!openMenus().length) return;
     mode = "cart"; renderSheet();
+    if(cartCount()) holdSoon(0);
     lastFocus = document.activeElement;
     $("sheet").classList.add("on"); $("scrim").classList.add("on"); $("sheet").setAttribute("aria-hidden","false");
     renderBar(); setTimeout(() => $("closeSheet").focus(), 50);
@@ -772,7 +788,7 @@ const SUPABASE_KEY = "sb_publishable_PBgviD8pnp4JQgwUSM8aKg_ZSD3R7yU";
     const slotPick = d => '<label class="f" for="slot-' + esc(d.id) + '">' + (many ? "Pickup time for " + esc(d.name) : "Pickup time") + '</label>' +
       '<select class="in" id="slot-' + esc(d.id) + '" data-slot-for="' + esc(d.id) + '"><option value="">Choose a time</option>' +
       d.slots.map(s => '<option value="' + esc(s.id) + '"' + (s.left <= 0 ? " disabled" : "") + (form.slots[d.id] === s.id ? " selected" : "") + '>' + esc(s.label) + (s.left <= 0 ? " (full)" : "") + '</option>').join("") + '</select>';
-    $("sheetBody").innerHTML =
+    $("sheetBody").innerHTML = '<div class="hold" id="sheetHold" hidden></div>' +
       menus.map(d => '<div class="panel">' + (many ? '<p class="grp">' + esc(d.name) + '</p>' : "") +
         lines.filter(l => l.d === d).map(l => '<div class="line">' + (photoOK[l.i.id] ? '<span class="em" aria-hidden="true">' + art(l.i) + '</span>' : '') + '<span class="nm">' + esc(l.i.name) + '<small>' + money(l.i.price) + ' each</small></span>' + control(l.i, d) + '</div>').join("") +
         slotPick(d) + '</div>').join("") +
@@ -789,6 +805,7 @@ const SUPABASE_KEY = "sb_publishable_PBgviD8pnp4JQgwUSM8aKg_ZSD3R7yU";
       '</div><p class="hint">You\'ll see how to pay after you place your order.</p></div>' +
       '<p class="err" id="err" role="alert" hidden></p>' +
       '<button class="cta" id="place">' + (many ? "Place " + menus.length + " orders" : "Place order") + '</button>';
+    tickHold();
   }
 
   function showError(msg){ const e = $("err"); if(e){ e.textContent = msg; e.hidden = false; } }
@@ -823,7 +840,7 @@ const SUPABASE_KEY = "sb_publishable_PBgviD8pnp4JQgwUSM8aKg_ZSD3R7yU";
       } else {
         /* One checkout, one order per menu, all-or-nothing. A dropped connection is retried with the same orderId, so nothing is saved twice */
         if(!orderId) orderId = newOrderId();
-        const p = {orderId, name: form.name, phone: form.phone, email: form.email, pay: form.pay,
+        const p = {orderId, cart: cartId, name: form.name, phone: form.phone, email: form.email, pay: form.pay,
           groups: menus.map(d => ({drop: d.id, slot: form.slots[d.id], items: Object.fromEntries(cartLines().filter(l => l.d === d).map(l => [l.i.id, l.qty]))}))};
         for(let attempt = 0; ; attempt++){
           try{ j = await rpc("place_orders", {p}); break; }
@@ -831,7 +848,7 @@ const SUPABASE_KEY = "sb_publishable_PBgviD8pnp4JQgwUSM8aKg_ZSD3R7yU";
         }
       }
       if(!j.ok){ showError(j.error || "Your order didn't go through. Try again."); if(j.refresh){ await load(true); renderSheet(); showError(j.error); } return; }
-      cart = {}; form.slots = {}; orderId = null;
+      cart = {}; form.slots = {}; orderId = null; holdUntil = 0; tickHold();
       showDone(j);
     }catch(e){
       showError("Your order didn't go through. Check your connection and try again.");
@@ -882,6 +899,80 @@ const SUPABASE_KEY = "sb_publishable_PBgviD8pnp4JQgwUSM8aKg_ZSD3R7yU";
     renderMenu(); renderBar();
   }
 
+  /* ---------- Holds: items in the cart are kept for this customer for a few minutes ---------- */
+  let holdUntil = 0, holdT = null, holdSeq = 0, holdTried = false;
+  function notice(msg){
+    if(isOpen() && mode === "cart"){
+      if(!$("err")) $("sheetBody").insertAdjacentHTML("afterbegin", '<p class="err" id="err" role="alert" hidden></p>');
+      return showError(msg);
+    }
+    const bar = $("bar");
+    $("barAdded").textContent = msg;
+    bar.classList.add("show-added");
+    clearTimeout(addedT); addedT = setTimeout(() => bar.classList.remove("show-added"), 6000);
+  }
+  /* Ask the shop to hold what's in the cart (after a short pause, so quick taps send one request) */
+  function holdSoon(wait){
+    if(DEMO) return;
+    clearTimeout(holdT); holdT = setTimeout(syncHold, wait == null ? 400 : wait);
+  }
+  async function syncHold(){
+    const items = {}; Object.keys(cart).forEach(k => { if(cart[k] > 0) items[k] = cart[k]; });
+    const seq = ++holdSeq;
+    let j;
+    try{ j = await rpc("hold_cart", {p: {cart: cartId, items}}); }catch(e){ return; }   /* offline: checkout still works */
+    if(seq !== holdSeq || !j) return;                                                    /* a newer request is on its way */
+    holdTried = true;
+    if(!j.ok){ holdUntil = 0; tickHold(); if(j.refresh){ readForm(); load(true); } return; }
+    const gone = []; let any = false;
+    Object.keys(j.items || {}).forEach(k => {
+      const r = j.items[k], l = fromKey(k); if(!l.i) return;
+      l.i.qty = r.left;
+      if(r.held > 0) any = true;
+      if((cart[k] || 0) > r.held){ gone.push(r.held > 0 ? "only " + r.held + " " + l.i.name + " left" : l.i.name + (r.left > 0 ? "" : " is gone")); cart[k] = r.held; }
+    });
+    holdUntil = any ? Date.now() + (j.seconds || 240) * 1000 : 0;
+    /* Redraw the menu; redraw checkout only if the cart changed, so typing isn't interrupted */
+    renderMenu(); renderBar();
+    if(gone.length && isOpen() && mode === "cart"){ readForm(); renderSheet(); }
+    tickHold();
+    if(gone.length) notice("Your cart changed: " + gone.join(", ") + ".");
+  }
+  function tickHold(){
+    const left = Math.max(0, Math.round((holdUntil - Date.now()) / 1000)), n = cartCount();
+    const clock = Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0");
+    const bh = $("barHold"), sh = $("sheetHold");
+    if(bh){
+      bh.hidden = !n || (!holdUntil);
+      bh.textContent = holdUntil ? "Held for you · " + clock : "";
+      bh.classList.toggle("soon", !!holdUntil && left <= 60);
+    }
+    if(sh){
+      sh.hidden = !n || !holdTried;
+      sh.classList.toggle("soon", !!holdUntil && left <= 60);
+      sh.classList.toggle("ended", !holdUntil);
+      sh.innerHTML = holdUntil
+        ? "<span>" + (left <= 60 ? "Under a minute left! Place your order soon." : "Your items are held for you") + "</span><span>" + clock + "</span>"
+        : "<span>Your items aren't held right now.</span><button data-rehold>Hold them</button>";
+    }
+    if(holdUntil && left <= 0){
+      /* Hold ran out: get fresh stock. Anything someone else bought comes out of the cart, with a note */
+      holdUntil = 0; tickHold(); readForm();
+      load(true).then(() => { if(isOpen() && mode === "cart"){ readForm(); renderSheet(); } tickHold(); });
+    }
+  }
+  setInterval(tickHold, 1000);
+  /* Keep stock fresh while someone browses (not during checkout, so typing isn't interrupted) */
+  const freshen = () => { if(!DEMO && data && shopOpen && !isOpen() && document.visibilityState === "visible" && location.hash === "#menu") load(true); };
+  setInterval(freshen, 45000);
+  document.addEventListener("visibilitychange", freshen);
+  /* Leaving the page lets go of the hold right away */
+  window.addEventListener("pagehide", () => {
+    if(DEMO || !holdUntil) return;
+    try{ fetch(SUPABASE_URL + "/rest/v1/rpc/hold_cart", {method: "POST", keepalive: true,
+      headers: {"apikey": SUPABASE_KEY, "Content-Type": "application/json"}, body: JSON.stringify({p: {cart: cartId, items: {}}})}); }catch(e){}
+  });
+
   /* ---------- Events ---------- */
   function stepClick(e){
     const inc = e.target.closest("[data-inc]"), dec = e.target.closest("[data-dec]");
@@ -891,6 +982,7 @@ const SUPABASE_KEY = "sb_publishable_PBgviD8pnp4JQgwUSM8aKg_ZSD3R7yU";
   $("sheetBody").addEventListener("click", e => {
     if(e.target.closest("[data-close]")) return closeSheet();
     if(e.target.id === "place") return place();
+    if(e.target.closest("[data-rehold]")) return holdSoon(0);
     if(e.target.closest("[data-inc],[data-dec]")){
       readForm();
       stepClick(e);
