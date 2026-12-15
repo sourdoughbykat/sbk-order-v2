@@ -17,6 +17,12 @@ How the app is built and how to publish: see `CLAUDE.md`.
 - ✅ **Seasonal art:** a drawn Christmas tree in December and a snowman in January switch automatically. Preview with `?season=tree|snowman|basket`.
 - Live state at publish: the shop is CLOSED. "Christmas Menu" is active but has no items showing, so it's hidden until Kat ticks Show on menu.
 
+## Dec 14, 2026
+- First multi-menu sale: 40 orders in about 20 minutes; SBK Mondays sold out. ~18 checkouts were turned away (mostly sold out mid-checkout), which caused "my cart emptied" reports.
+- ✅ **4-minute cart holds** (migration 009, table `cart_holds`, RPC `hold_cart`, `get_menu(p_cart)`). Any cart change or opening checkout restarts the 4 minutes. Held items count as taken for others and show "In someone's cart". When a hold ends, fresh stock is loaded and the cart says what was removed ("Your cart changed: …"). Menu stock refreshes every 45 s while browsing (not during checkout). Old pages still work (`get_menu()` with no cart; they respect others' holds).
+- Kat's stock numbers are unchanged by holds; a hold isn't a sale.
+- Idea not built: new pickup times default to Max orders 5 (may explain a "slot full" report).
+
 ## Where we left off (Nov 8, 2026)
 
 ### Next: make Kat's View "Kat-proof" (approved idea, not built yet)
